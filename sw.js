@@ -4,14 +4,16 @@
 //   dinners, which the app sends with a "warm" message so the week's photos work offline).
 // - local/*.json (Events near you, rebuilt daily): network first, the cached copy only when offline.
 // - A photo that can't be fetched fails as an error (the app then draws its placeholder); it never gets HTML back.
-const CACHE = 'sameplate-beta-v0.1.5';
+const CACHE_PREFIX = 'sameplate-beta-';
+const CACHE = 'sameplate-beta-v0.1.6';
+const ownMatch = (req) => caches.open(CACHE).then((c) => c.match(req));
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './qr.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 function put(req, res) {
@@ -25,14 +27,14 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.includes('/api/') || url.pathname.endsWith('/healthz')) return; // live data: never cached
   if (url.pathname.includes('/local/') && url.pathname.endsWith('.json')) {
-    e.respondWith(fetch(req).then((res) => put(req, res)).catch(() => caches.match(req).then((hit) => hit || Response.error())));
+    e.respondWith(fetch(req).then((res) => put(req, res)).catch(() => ownMatch(req).then((hit) => hit || Response.error())));
     return;
   }
   if (req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/')) {
-    e.respondWith(fetch(req).then((res) => put(req, res)).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))));
+    e.respondWith(fetch(req).then((res) => put(req, res)).catch(() => ownMatch(req).then((hit) => hit || ownMatch('./index.html'))));
     return;
   }
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => put(req, res)).catch(() => Response.error())));
+  e.respondWith(ownMatch(req).then((hit) => hit || fetch(req).then((res) => put(req, res)).catch(() => Response.error())));
 });
 
 self.addEventListener('message', (e) => {
